@@ -1,12 +1,12 @@
 # HappyWan API ComfyUI Nodes (Happy-Wan API) — Wan 3.0 & HappyHorse 1.1 Video
 
-> **HappyWan API (also written Happy-Wan API or Happy Wan API) is available now on MuAPI** through its two live model families, **Wan 3.0** and **HappyHorse 1.1**, in text-to-video, image-to-video and reference-to-video modes. Get a key at [muapi.ai/access-keys](https://muapi.ai/access-keys); see the [HappyWan API page](https://muapi.ai/happywan) and the [MuAPI ComfyUI docs](https://muapi.ai/docs/comfyui).
+> **HappyWan API (also written Happy-Wan API or Happy Wan API) is available now on MuAPI** with dedicated **HappyWan** text-to-video, image-to-video and reference-to-video endpoints (**up to 50 references, clips up to 45 seconds**), alongside the **Wan 3.0** and **HappyHorse 1.1** model families it builds on. Get a key at [muapi.ai/access-keys](https://muapi.ai/access-keys); see the [HappyWan API page](https://muapi.ai/happywan) and the [MuAPI ComfyUI docs](https://muapi.ai/docs/comfyui).
 
 ComfyUI custom nodes for the Wan 3.0 and HappyHorse 1.1 video APIs on [MuAPI](https://muapi.ai). The nodes submit a task, wait for its result, and return the video URL, first frame, and request ID. A saver node downloads the generated video into ComfyUI's output folder.
 
 ## Related Projects
 
-- [HappyWan API (Happy-Wan API) on MuAPI](https://muapi.ai/happywan) — Wan 3.0 and HappyHorse 1.1 text, image and reference to video.
+- [HappyWan API (Happy-Wan API) on MuAPI](https://muapi.ai/happywan) — HappyWan (up to 50 references, 45-second clips), Wan 3.0 and HappyHorse 1.1 text, image and reference to video.
 - [HappyWan Spicy API](https://muapi.ai/happywan-spicy) — high-intensity Wan 3.0 Spicy tier.
 - [HappyWan-API](https://github.com/Anil-matcha/HappyWan-API) — Python client and cURL examples for text, image and reference to video.
 - [n8n-nodes-happywan](https://github.com/Anil-matcha/n8n-nodes-happywan) — HappyWan n8n node.
@@ -17,6 +17,9 @@ ComfyUI custom nodes for the Wan 3.0 and HappyHorse 1.1 video APIs on [MuAPI](ht
 | Node | MuAPI endpoint |
 | --- | --- |
 | 🔑 HappyWan API Key | — |
+| HappyWan Text-to-Video (up to 45 s) | `happywan-text-to-video` |
+| HappyWan Image-to-Video (up to 45 s) | `happywan-image-to-video` |
+| HappyWan Reference-to-Video (up to 50 references) | `happywan-reference-to-video` |
 | Wan 3.0 Text-to-Video | `wan3.0-text-to-video` |
 | Wan 3.0 Image-to-Video | `wan3.0-image-to-video` |
 | Wan 3.0 Reference-to-Video | `wan3.0-reference-to-video` |
@@ -26,7 +29,7 @@ ComfyUI custom nodes for the Wan 3.0 and HappyHorse 1.1 video APIs on [MuAPI](ht
 | HappyHorse 1.1 Video Edit | `happy-horse-1.1-video-edit` |
 | HappyWan Save Video | — |
 
-HappyWan is the combined workflow name used by this pack. The requests use MuAPI's live Wan 3.0 and HappyHorse 1.1 endpoints and the MuAPI asynchronous `request_id` polling flow.
+The HappyWan nodes call MuAPI's dedicated HappyWan endpoints (the combined Wan and HappyHorse model); the Wan 3.0 and HappyHorse 1.1 nodes call those model families directly. All use MuAPI's asynchronous `request_id` polling flow.
 
 ## Install
 
@@ -44,6 +47,7 @@ Connect the **HappyWan API Key** node, or set `MUAPI_API_KEY` (also accepts `HAP
 
 ## Inputs and limits
 
+- **HappyWan** supports 2–45 second clips at 720p or 1080p. Image-to-video takes one source image; reference-to-video accepts up to 50 references (10 IMAGE sockets plus a URL/path list, one per line).
 - **Wan 3.0** supports 2–30 second clips at 480p, 720p, or 1080p. The image-to-video node accepts a start image and optional end image. Reference-to-video accepts up to 10 images, 5 videos, and 5 audio files.
 - **HappyHorse 1.1** generation supports 3–15 second clips at 720p or 1080p. Its image-to-video node accepts one source image; reference-to-video accepts 1–9 images.
 - **HappyHorse 1.1 Video Edit** accepts a video URL or a local ComfyUI input path and up to 5 optional reference images. Use `audio_setting=origin` to preserve the source audio, or `auto` to let the model choose.

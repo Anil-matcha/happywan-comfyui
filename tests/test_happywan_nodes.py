@@ -23,6 +23,9 @@ except ModuleNotFoundError:
     sys.modules["torch"] = torch
 
 from happywan_nodes import (
+    HappyWanImageToVideo,
+    HappyWanReferenceToVideo,
+    HappyWanTextToVideo,
     HappyHorse11ImageToVideo,
     HappyHorse11ReferenceToVideo,
     HappyHorse11TextToVideo,
@@ -44,6 +47,9 @@ class HappyWanNodeContractTests(unittest.TestCase):
             set(NODE_CLASS_MAPPINGS),
             {
                 "HappyWanApiKey",
+                "HappyWanTextToVideo",
+                "HappyWanImageToVideo",
+                "HappyWanReferenceToVideo",
                 "Wan3TextToVideo",
                 "Wan3ImageToVideo",
                 "Wan3ReferenceToVideo",
@@ -53,6 +59,37 @@ class HappyWanNodeContractTests(unittest.TestCase):
                 "HappyHorse11VideoEdit",
             },
         )
+
+    @patch("happywan_nodes._first_frame", return_value=torch.zeros(1, 2, 2, 3))
+    @patch("happywan_nodes._poll", return_value={"outputs": ["https://video.test/hw.mp4"]})
+    @patch("happywan_nodes._submit", return_value="hw-request")
+    def test_happywan_t2v_endpoint_and_duration_range(self, submit, _poll, _frame):
+        node = HappyWanTextToVideo()
+        node.run("a fox", "720p", "16:9", 45, True, -1, api_key="key")
+        endpoint, payload = submit.call_args.args[1], submit.call_args.args[2]
+        self.assertEqual(endpoint, "happywan-text-to-video")
+        self.assertEqual(payload["duration"], 45)
+        self.assertEqual(HappyWanTextToVideo.INPUT_TYPES()["required"]["duration"][1]["max"], 45)
+
+    @patch("happywan_nodes._first_frame", return_value=torch.zeros(1, 2, 2, 3))
+    @patch("happywan_nodes._poll", return_value={"outputs": ["https://video.test/hw.mp4"]})
+    @patch("happywan_nodes._submit", return_value="hw-request")
+    def test_happywan_reference_accepts_up_to_50_urls(self, submit, _poll, _frame):
+        urls = "\n".join(f"https://img.test/{i}.jpg" for i in range(50))
+        HappyWanReferenceToVideo().run("scene", "720p", "16:9", 10, True, -1, api_key="key", reference_image_urls=urls)
+        endpoint, payload = submit.call_args.args[1], submit.call_args.args[2]
+        self.assertEqual(endpoint, "happywan-reference-to-video")
+        self.assertEqual(len(payload["images_list"]), 50)
+        with self.assertRaises(ValueError):
+            HappyWanReferenceToVideo().run("scene", "720p", "16:9", 10, True, -1, api_key="key", reference_image_urls=urls + "\nhttps://img.test/51.jpg")
+
+    @patch("happywan_nodes._first_frame", return_value=torch.zeros(1, 2, 2, 3))
+    @patch("happywan_nodes._poll", return_value={"outputs": ["https://video.test/hw.mp4"]})
+    @patch("happywan_nodes._submit", return_value="hw-request")
+    def test_happywan_i2v_uses_images_list(self, submit, _poll, _frame):
+        HappyWanImageToVideo().run("move", "720p", "16:9", 5, True, -1, api_key="key", image_url="https://img.test/a.jpg")
+        self.assertEqual(submit.call_args.args[1], "happywan-image-to-video")
+        self.assertEqual(submit.call_args.args[2]["images_list"], ["https://img.test/a.jpg"])
 
     @patch("happywan_nodes._first_frame", return_value=torch.zeros(1, 2, 2, 3))
     @patch("happywan_nodes._poll", return_value={"outputs": ["https://video.test/wan.mp4"]})

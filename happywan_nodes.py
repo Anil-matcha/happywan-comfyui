@@ -1,4 +1,4 @@
-"""ComfyUI nodes for Wan 3.0 and HappyHorse 1.1 through MuAPI."""
+"""ComfyUI nodes for HappyWan, Wan 3.0 and HappyHorse 1.1 through MuAPI."""
 
 import io
 import json
@@ -29,6 +29,10 @@ _WAN_RATIOS = ["adaptive", "16:9", "9:16", "1:1", "4:3", "3:4"]
 _HH_RESOLUTIONS = ["720p", "1080p"]
 _HH_RATIOS = ["16:9", "9:16", "1:1", "4:3", "3:4"]
 _AUDIO_SETTINGS = ["auto", "origin"]
+_HW_RESOLUTIONS = ["720p", "1080p"]
+_HW_RATIOS = ["16:9", "9:16", "1:1", "4:3", "3:4"]
+HAPPYWAN_MAX_REFERENCES = 50
+HAPPYWAN_MAX_DURATION = 45
 
 
 def _input_directory():
@@ -393,6 +397,28 @@ def _hh_payload(resolution, aspect_ratio, duration):
     }
 
 
+def _hw_inputs():
+    return {
+        "resolution": (_HW_RESOLUTIONS, {"default": "720p"}),
+        "aspect_ratio": (_HW_RATIOS, {"default": "16:9"}),
+        "duration": ("INT", {"default": 5, "min": 2, "max": HAPPYWAN_MAX_DURATION, "step": 1}),
+        "enable_audio": ("BOOLEAN", {"default": True}),
+        "seed": ("INT", {"default": -1, "min": -1, "max": 2147483647}),
+    }
+
+
+def _hw_payload(resolution, aspect_ratio, duration, enable_audio, seed):
+    payload = {
+        "resolution": resolution,
+        "aspect_ratio": aspect_ratio,
+        "duration": int(duration),
+        "enable_audio": bool(enable_audio),
+    }
+    if seed is not None and int(seed) >= 0:
+        payload["seed"] = int(seed)
+    return payload
+
+
 class _HappyWanGenerationNode:
     def _complete(self, api_key, endpoint, payload, label):
         print(f"[{label}] Submitting to {endpoint}...")
@@ -426,6 +452,88 @@ class HappyWanApiKey:
 
     def run(self, api_key):
         return (_load_api_key(api_key),)
+
+
+class HappyWanTextToVideo(_HappyWanGenerationNode):
+    @classmethod
+    def INPUT_TYPES(cls):
+        required = {
+            "prompt": ("STRING", {"multiline": True, "default": "A paper boat drifts down a rain-soaked city street at dusk, neon reflections on the water, slow tracking shot"}),
+            **_hw_inputs(),
+        }
+        return {"required": required, "optional": {"api_key": ("STRING", {"default": ""})}}
+
+    RETURN_TYPES = ("STRING", "IMAGE", "STRING")
+    RETURN_NAMES = ("video_url", "first_frame", "request_id")
+    FUNCTION = "run"
+    CATEGORY = "🎬 HappyWan/HappyWan"
+
+    def run(self, prompt, resolution, aspect_ratio, duration, enable_audio, seed, api_key=""):
+        prompt = (prompt or "").strip()
+        if not prompt:
+            raise ValueError("prompt cannot be empty.")
+        payload = {"prompt": prompt, **_hw_payload(resolution, aspect_ratio, duration, enable_audio, seed)}
+        return self._complete(_load_api_key(api_key), _endpoint("HW_T2V", "happywan-text-to-video"), payload, "HappyWan T2V")
+
+
+class HappyWanImageToVideo(_HappyWanGenerationNode):
+    @classmethod
+    def INPUT_TYPES(cls):
+        required = {
+            "prompt": ("STRING", {"multiline": True, "default": "Animate the image with gentle movement and a slow camera push-in"}),
+            **_hw_inputs(),
+        }
+        return {
+            "required": required,
+            "optional": {
+                "api_key": ("STRING", {"default": ""}),
+                "image": ("IMAGE",),
+                "image_url": ("STRING", {"default": "", "tooltip": "Optional public image URL or local path; used when no IMAGE is connected."}),
+            },
+        }
+
+    RETURN_TYPES = ("STRING", "IMAGE", "STRING")
+    RETURN_NAMES = ("video_url", "first_frame", "request_id")
+    FUNCTION = "run"
+    CATEGORY = "🎬 HappyWan/HappyWan"
+
+    def run(self, prompt, resolution, aspect_ratio, duration, enable_audio, seed, api_key="", image=None, image_url=""):
+        key = _load_api_key(api_key)
+        source_url = _upload_image(key, image) if image is not None else _resolve_media_ref(key, image_url, "image")
+        if not source_url:
+            raise ValueError("Connect an IMAGE or provide image_url to HappyWan Image-to-Video.")
+        payload = {"prompt": (prompt or "").strip(), "images_list": [source_url], **_hw_payload(resolution, aspect_ratio, duration, enable_audio, seed)}
+        return self._complete(key, _endpoint("HW_I2V", "happywan-image-to-video"), payload, "HappyWan I2V")
+
+
+class HappyWanReferenceToVideo(_HappyWanGenerationNode):
+    @classmethod
+    def INPUT_TYPES(cls):
+        required = {
+            "prompt": ("STRING", {"multiline": True, "default": "Keep every character from the reference images consistent in a new cinematic scene"}),
+            **_hw_inputs(),
+        }
+        optional = {
+            "api_key": ("STRING", {"default": ""}),
+            **_image_reference_inputs(10, "HappyWan supports up to 50 references; use the URL list for more than 10."),
+        }
+        return {"required": required, "optional": optional}
+
+    RETURN_TYPES = ("STRING", "IMAGE", "STRING")
+    RETURN_NAMES = ("video_url", "first_frame", "request_id")
+    FUNCTION = "run"
+    CATEGORY = "🎬 HappyWan/HappyWan"
+
+    def run(self, prompt, resolution, aspect_ratio, duration, enable_audio, seed, api_key="", **kwargs):
+        prompt = (prompt or "").strip()
+        if not prompt:
+            raise ValueError("prompt cannot be empty.")
+        key = _load_api_key(api_key)
+        images = _collect_images(key, kwargs, HAPPYWAN_MAX_REFERENCES)
+        if not images:
+            raise ValueError("Add at least one reference image to HappyWan Reference-to-Video.")
+        payload = {"prompt": prompt, "images_list": images, **_hw_payload(resolution, aspect_ratio, duration, enable_audio, seed)}
+        return self._complete(key, _endpoint("HW_R2V", "happywan-reference-to-video"), payload, "HappyWan R2V")
 
 
 class Wan3TextToVideo(_HappyWanGenerationNode):
@@ -659,6 +767,9 @@ def _endpoint(name, default):
 
 NODE_CLASS_MAPPINGS = {
     "HappyWanApiKey": HappyWanApiKey,
+    "HappyWanTextToVideo": HappyWanTextToVideo,
+    "HappyWanImageToVideo": HappyWanImageToVideo,
+    "HappyWanReferenceToVideo": HappyWanReferenceToVideo,
     "Wan3TextToVideo": Wan3TextToVideo,
     "Wan3ImageToVideo": Wan3ImageToVideo,
     "Wan3ReferenceToVideo": Wan3ReferenceToVideo,
@@ -670,6 +781,9 @@ NODE_CLASS_MAPPINGS = {
 
 NODE_DISPLAY_NAME_MAPPINGS = {
     "HappyWanApiKey": "🔑 HappyWan API Key",
+    "HappyWanTextToVideo": "🎬 HappyWan Text-to-Video",
+    "HappyWanImageToVideo": "🎬 HappyWan Image-to-Video",
+    "HappyWanReferenceToVideo": "🎬 HappyWan Reference-to-Video (up to 50)",
     "Wan3TextToVideo": "🎬 Wan 3.0 Text-to-Video",
     "Wan3ImageToVideo": "🎬 Wan 3.0 Image-to-Video",
     "Wan3ReferenceToVideo": "🎬 Wan 3.0 Reference-to-Video",
