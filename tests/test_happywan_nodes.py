@@ -1,0 +1,202 @@
+import os
+import sys
+import unittest
+from unittest.mock import patch
+
+try:
+    import torch
+except ModuleNotFoundError:
+    import numpy as np
+
+    class _TorchTestStub:
+        """Minimal test-only stand-in; tests mock tensor processing itself."""
+
+        @staticmethod
+        def zeros(*shape):
+            return np.zeros(shape, dtype=np.float32)
+
+        @staticmethod
+        def from_numpy(array):
+            return array
+
+    torch = _TorchTestStub()
+    sys.modules["torch"] = torch
+
+from happywan_nodes import (
+    HappyHorse11ImageToVideo,
+    HappyHorse11ReferenceToVideo,
+    HappyHorse11TextToVideo,
+    HappyHorse11VideoEdit,
+    NODE_CLASS_MAPPINGS,
+    Wan3ImageToVideo,
+    Wan3ReferenceToVideo,
+    Wan3TextToVideo,
+    _load_api_key,
+    _split_values,
+    _submit,
+)
+from happywan_video_saver import HappyWanVideoSaver, _safe_subfolder
+
+
+class HappyWanNodeContractTests(unittest.TestCase):
+    def test_registered_nodes(self):
+        self.assertEqual(
+            set(NODE_CLASS_MAPPINGS),
+            {
+                "HappyWanApiKey",
+                "Wan3TextToVideo",
+                "Wan3ImageToVideo",
+                "Wan3ReferenceToVideo",
+                "HappyHorse11TextToVideo",
+                "HappyHorse11ImageToVideo",
+                "HappyHorse11ReferenceToVideo",
+                "HappyHorse11VideoEdit",
+            },
+        )
+
+    @patch("happywan_nodes._first_frame", return_value=torch.zeros(1, 2, 2, 3))
+    @patch("happywan_nodes._poll", return_value={"outputs": ["https://video.test/wan.mp4"]})
+    @patch("happywan_nodes._submit", return_value="wan-request")
+    def test_wan_t2v_endpoint_and_payload(self, submit, _poll, _frame):
+        result = Wan3TextToVideo().run(
+            "A red kite over the sea", "1080p", "16:9", 8, True, False, 23, api_key="k"
+        )
+        self.assertEqual(result[0], "https://video.test/wan.mp4")
+        key, endpoint, payload = submit.call_args.args
+        self.assertEqual(key, "k")
+        self.assertEqual(endpoint, "wan3.0-text-to-video")
+        self.assertEqual(payload["prompt"], "A red kite over the sea")
+        self.assertEqual(payload["duration"], 8)
+        self.assertEqual(payload["seed"], 23)
+        self.assertTrue(payload["thinking_mode"])
+        self.assertFalse(payload["enable_audio"])
+
+    @patch("happywan_nodes._first_frame", return_value=torch.zeros(1, 2, 2, 3))
+    @patch("happywan_nodes._poll", return_value={"output": {"video": {"url": "https://video.test/horse.mp4"}}})
+    @patch("happywan_nodes._submit", return_value="horse-request")
+    def test_happyhorse_t2v_uses_model_route_and_fields(self, submit, _poll, _frame):
+        result = HappyHorse11TextToVideo().run(
+            "A horse runs through a meadow", "720p", "9:16", 7, api_key="k"
+        )
+        self.assertEqual(result[0], "https://video.test/horse.mp4")
+        _key, endpoint, payload = submit.call_args.args
+        self.assertEqual(endpoint, "happy-horse-1.1-text-to-video")
+        self.assertEqual(payload["duration"], 7)
+        self.assertEqual(payload["aspect_ratio"], "9:16")
+
+    @patch("happywan_nodes._upload_image", return_value="https://upload.test/frame.jpg")
+    @patch("happywan_nodes._first_frame", return_value=torch.zeros(1, 2, 2, 3))
+    @patch("happywan_nodes._poll", return_value={"outputs": ["https://video.test/i2v.mp4"]})
+    @patch("happywan_nodes._submit", return_value="i2v-request")
+    def test_wan_i2v_uploads_frame_and_optional_end_frame(self, submit, _poll, _frame, upload):
+        image = torch.zeros(1, 2, 2, 3)
+        Wan3ImageToVideo().run(
+            "Push in slowly", "720p", "adaptive", 5, False, True, -1,
+            api_key="k", image=image, last_image=image,
+        )
+        self.assertEqual(upload.call_count, 2)
+        _key, endpoint, payload = submit.call_args.args
+        self.assertEqual(endpoint, "wan3.0-image-to-video")
+        self.assertEqual(payload["image_url"], "https://upload.test/frame.jpg")
+        self.assertEqual(payload["last_image"], "https://upload.test/frame.jpg")
+        self.assertNotIn("seed", payload)
+
+    @patch("happywan_nodes._upload_image", return_value="https://upload.test/ref.jpg")
+    @patch("happywan_nodes._first_frame", return_value=torch.zeros(1, 2, 2, 3))
+    @patch("happywan_nodes._poll", return_value={"outputs": ["https://video.test/ref.mp4"]})
+    @patch("happywan_nodes._submit", return_value="ref-request")
+    def test_happyhorse_reference_builds_reference_payload(self, submit, _poll, _frame, _upload):
+        HappyHorse11ReferenceToVideo().run(
+            "Keep the subject consistent", "1080p", "16:9", 5,
+            api_key="k", image_1=torch.zeros(1, 2, 2, 3),
+        )
+        _key, endpoint, payload = submit.call_args.args
+        self.assertEqual(endpoint, "happy-horse-1.1-reference-to-video")
+        self.assertEqual(payload["images_list"], ["https://upload.test/ref.jpg"])
+
+    @patch("happywan_nodes._upload_image", return_value="https://upload.test/source.jpg")
+    @patch("happywan_nodes._first_frame", return_value=torch.zeros(1, 2, 2, 3))
+    @patch("happywan_nodes._poll", return_value={"outputs": ["https://video.test/horse-i2v.mp4"]})
+    @patch("happywan_nodes._submit", return_value="horse-i2v-request")
+    def test_happyhorse_image_to_video_uses_single_uploaded_image(self, submit, _poll, _frame, _upload):
+        HappyHorse11ImageToVideo().run(
+            "Move gently", "720p", "16:9", 5,
+            api_key="k", image=torch.zeros(1, 2, 2, 3),
+        )
+        _key, endpoint, payload = submit.call_args.args
+        self.assertEqual(endpoint, "happy-horse-1.1-image-to-video")
+        self.assertEqual(payload["images_list"], ["https://upload.test/source.jpg"])
+
+    @patch("happywan_nodes._upload_image", return_value="https://upload.test/image.jpg")
+    @patch("happywan_nodes._first_frame", return_value=torch.zeros(1, 2, 2, 3))
+    @patch("happywan_nodes._poll", return_value={"outputs": ["https://video.test/edit.mp4"]})
+    @patch("happywan_nodes._submit", return_value="edit-request")
+    def test_happyhorse_edit_route_and_optional_refs(self, submit, _poll, _frame, _upload):
+        HappyHorse11VideoEdit().run(
+            "Replace the background", "https://video.test/source.mp4", "1080p", "origin", 42,
+            api_key="k", image_1=torch.zeros(1, 2, 2, 3),
+        )
+        _key, endpoint, payload = submit.call_args.args
+        self.assertEqual(endpoint, "happy-horse-1.1-video-edit")
+        self.assertEqual(payload["video_url"], "https://video.test/source.mp4")
+        self.assertEqual(payload["audio_setting"], "origin")
+        self.assertEqual(payload["seed"], 42)
+        self.assertEqual(payload["images_list"], ["https://upload.test/image.jpg"])
+
+    @patch("happywan_nodes._upload_image", return_value="https://upload.test/ref.jpg")
+    @patch("happywan_nodes._first_frame", return_value=torch.zeros(1, 2, 2, 3))
+    @patch("happywan_nodes._poll", return_value={"outputs": ["https://video.test/wan-ref.mp4"]})
+    @patch("happywan_nodes._submit", return_value="wan-ref-request")
+    def test_wan_reference_keeps_multiple_reference_types(self, submit, _poll, _frame, _upload):
+        Wan3ReferenceToVideo().run(
+            "Follow the references", "720p", "16:9", 5, False, True, -1,
+            api_key="k", image_1=torch.zeros(1, 2, 2, 3),
+            reference_videos="https://media.test/clip.mp4",
+            reference_audios="https://media.test/voice.wav",
+        )
+        _key, endpoint, payload = submit.call_args.args
+        self.assertEqual(endpoint, "wan3.0-reference-to-video")
+        self.assertEqual(payload["images_list"], ["https://upload.test/ref.jpg"])
+        self.assertEqual(payload["videos_list"], ["https://media.test/clip.mp4"])
+        self.assertEqual(payload["audios_list"], ["https://media.test/voice.wav"])
+
+    def test_media_parser_and_key_error(self):
+        self.assertEqual(_split_values("https://a.test/1.jpg\nhttps://b.test/2.jpg", 2), [
+            "https://a.test/1.jpg", "https://b.test/2.jpg"
+        ])
+        with self.assertRaisesRegex(ValueError, "maximum of 1"):
+            _split_values("a,b", 1)
+        with patch.dict("os.environ", {}, clear=True):
+            with patch("happywan_nodes.os.path.isfile", return_value=False):
+                with self.assertRaisesRegex(RuntimeError, "No MuAPI key"):
+                    _load_api_key("")
+
+    @patch("happywan_nodes.requests.post")
+    def test_submit_uses_muapi_auth_and_extracts_request_id(self, post):
+        response = unittest.mock.Mock(status_code=200, ok=True)
+        response.json.return_value = {"request_id": "task-123"}
+        post.return_value = response
+
+        request_id = _submit("test-key", "wan3.0-text-to-video", {"prompt": "A test"})
+
+        self.assertEqual(request_id, "task-123")
+        args, kwargs = post.call_args
+        self.assertEqual(args[0], "https://api.muapi.ai/api/v1/wan3.0-text-to-video")
+        self.assertEqual(kwargs["headers"]["x-api-key"], "test-key")
+        self.assertEqual(kwargs["json"], {"prompt": "A test"})
+
+
+class HappyWanSaverTests(unittest.TestCase):
+    def test_saver_is_registered(self):
+        from happywan_video_saver import NODE_CLASS_MAPPINGS
+
+        self.assertEqual(NODE_CLASS_MAPPINGS["HappyWanVideoSaver"], HappyWanVideoSaver)
+
+    def test_subfolder_cannot_escape_output_directory(self):
+        self.assertEqual(_safe_subfolder("renders/day1"), os.path.join("renders", "day1"))
+        with self.assertRaisesRegex(ValueError, "stay inside"):
+            _safe_subfolder("../outside")
+
+
+if __name__ == "__main__":
+    unittest.main()
