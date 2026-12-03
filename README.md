@@ -1,12 +1,12 @@
-# HappyWan API ComfyUI Nodes (Happy-Wan API) — Wan 3.0 & HappyHorse 1.1 Video
+# HappyWan 1.0 API ComfyUI Nodes (Happy-Wan 1.0 API) — Wan 3.0 & HappyHorse 1.1 Video
 
-> **HappyWan API (also written Happy-Wan API or Happy Wan API) is available now on MuAPI** with dedicated **HappyWan** text-to-video, image-to-video and reference-to-video endpoints (**up to 50 references, clips up to 45 seconds**), alongside the **Wan 3.0** and **HappyHorse 1.1** model families it builds on. Get a key at [muapi.ai/access-keys](https://muapi.ai/access-keys); see the [HappyWan API page](https://muapi.ai/happywan) and the [MuAPI ComfyUI docs](https://muapi.ai/docs/comfyui).
+> **HappyWan 1.0 API (also written Happy-Wan 1.0 API, HappyWan API or Happy Wan 1.0 API) is available now on MuAPI** with dedicated **HappyWan** text-to-video, image-to-video and reference-to-video endpoints (**up to 50 references, clips up to 45 seconds**), alongside the **Wan 3.0** and **HappyHorse 1.1** model families it builds on. Get a key at [muapi.ai/access-keys](https://muapi.ai/access-keys); see the [HappyWan API page](https://muapi.ai/happywan) and the [MuAPI ComfyUI docs](https://muapi.ai/docs/comfyui).
 
 ComfyUI custom nodes for the Wan 3.0 and HappyHorse 1.1 video APIs on [MuAPI](https://muapi.ai). The nodes submit a task, wait for its result, and return the video URL, first frame, and request ID. A saver node downloads the generated video into ComfyUI's output folder.
 
 ## Related Projects
 
-- [HappyWan API (Happy-Wan API) on MuAPI](https://muapi.ai/happywan) — HappyWan (up to 50 references, 45-second clips), Wan 3.0 and HappyHorse 1.1 text, image and reference to video.
+- [HappyWan 1.0 API (Happy-Wan 1.0 API) on MuAPI](https://muapi.ai/happywan) — HappyWan (up to 50 references, 45-second clips), Wan 3.0 and HappyHorse 1.1 text, image and reference to video.
 - [HappyWan Spicy API](https://muapi.ai/happywan-spicy) — high-intensity Wan 3.0 Spicy tier.
 - [HappyWan-API](https://github.com/Anil-matcha/HappyWan-API) — Python client and cURL examples for text, image and reference to video.
 - [n8n-nodes-happywan](https://github.com/Anil-matcha/n8n-nodes-happywan) — HappyWan n8n node.
@@ -99,3 +99,5 @@ The routes are the same MuAPI submit-and-poll flow as the standard endpoints; on
 ## License
 
 MIT
+
+<sub>Keywords: HappyWan 1.0 API, Happy-Wan 1.0 API, Happy Wan 1.0 API, HappyWan 1.0, Happy-Wan 1.0, HappyWan API, Happy-Wan API.</sub>
