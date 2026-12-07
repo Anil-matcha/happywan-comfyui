@@ -29,9 +29,13 @@ _WAN_RATIOS = ["adaptive", "16:9", "9:16", "1:1", "4:3", "3:4"]
 _HH_RESOLUTIONS = ["720p", "1080p"]
 _HH_RATIOS = ["16:9", "9:16", "1:1", "4:3", "3:4"]
 _AUDIO_SETTINGS = ["auto", "origin"]
-_HW_RESOLUTIONS = ["720p", "1080p"]
-_HW_RATIOS = ["16:9", "9:16", "1:1", "4:3", "3:4"]
-HAPPYWAN_MAX_REFERENCES = 50
+_HW_RESOLUTIONS = ["480p", "720p", "1080p"]
+_HW_RATIOS = ["adaptive", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"]
+_HW_TIERS = ["standard", "prime"]
+HAPPYWAN_MAX_IMAGES = 10
+HAPPYWAN_MAX_VIDEOS = 5
+HAPPYWAN_MAX_AUDIOS = 5
+HAPPYWAN_MIN_DURATION = 2
 HAPPYWAN_MAX_DURATION = 45
 
 
@@ -397,26 +401,57 @@ def _hh_payload(resolution, aspect_ratio, duration):
     }
 
 
-def _hw_inputs():
-    return {
-        "resolution": (_HW_RESOLUTIONS, {"default": "720p"}),
-        "aspect_ratio": (_HW_RATIOS, {"default": "16:9"}),
-        "duration": ("INT", {"default": 5, "min": 2, "max": HAPPYWAN_MAX_DURATION, "step": 1}),
-        "enable_audio": ("BOOLEAN", {"default": True}),
-        "seed": ("INT", {"default": -1, "min": -1, "max": 2147483647}),
-    }
+_HW_DURATION_TIP = "Seconds, 2-45. Use -1 to let the model choose the length."
+_HW_TIER_TIP = (
+    "standard = happywan-* endpoints ($0.05/$0.10/$0.20 per second at 480p/720p/1080p). "
+    "prime = happywan-prime-* endpoints ($0.075/$0.15/$0.30 per second). Audio is free."
+)
 
 
-def _hw_payload(resolution, aspect_ratio, duration, enable_audio, seed):
-    payload = {
-        "resolution": resolution,
-        "aspect_ratio": aspect_ratio,
-        "duration": int(duration),
-        "enable_audio": bool(enable_audio),
-    }
-    if seed is not None and int(seed) >= 0:
-        payload["seed"] = int(seed)
+def _hw_inputs(default_ratio="16:9", with_duration=True, with_ratio=True):
+    inputs = {"resolution": (_HW_RESOLUTIONS, {"default": "720p"})}
+    if with_ratio:
+        inputs["aspect_ratio"] = (_HW_RATIOS, {"default": default_ratio})
+    if with_duration:
+        inputs["duration"] = (
+            "INT",
+            {"default": 5, "min": -1, "max": HAPPYWAN_MAX_DURATION, "step": 1, "tooltip": _HW_DURATION_TIP},
+        )
+    inputs["audio"] = ("BOOLEAN", {"default": True, "tooltip": "Generate synchronized audio (free)."})
+    inputs["tier"] = (_HW_TIERS, {"default": "standard", "tooltip": _HW_TIER_TIP})
+    return inputs
+
+
+def _hw_duration(duration):
+    value = int(duration)
+    if value != -1 and not (HAPPYWAN_MIN_DURATION <= value <= HAPPYWAN_MAX_DURATION):
+        raise ValueError(
+            f"duration must be {HAPPYWAN_MIN_DURATION}-{HAPPYWAN_MAX_DURATION} seconds, or -1 for model-chosen length."
+        )
+    return value
+
+
+def _hw_payload(resolution, audio, aspect_ratio=None, duration=None):
+    payload = {"resolution": resolution, "audio": bool(audio)}
+    if aspect_ratio is not None:
+        payload["aspect_ratio"] = aspect_ratio
+    if duration is not None:
+        payload["duration"] = _hw_duration(duration)
     return payload
+
+
+def _hw_endpoint(env_name, mode, tier):
+    """Endpoint for a HappyWan mode (text-to-video, ...) on the standard or prime tier."""
+    if tier not in _HW_TIERS:
+        raise ValueError(f"tier must be one of {_HW_TIERS}.")
+    prime = tier == "prime"
+    default = f"happywan-{'prime-' if prime else ''}{mode}"
+    return _endpoint(f"{'HW_PRIME' if prime else 'HW'}_{env_name}", default)
+
+
+def _hw_media_list(api_key, value, kind, limit):
+    items = [_resolve_media_ref(api_key, item, kind) for item in _split_values(value, limit)]
+    return [item for item in items if item]
 
 
 class _HappyWanGenerationNode:
@@ -454,86 +489,159 @@ class HappyWanApiKey:
         return (_load_api_key(api_key),)
 
 
+_HW_RETURNS = dict(
+    RETURN_TYPES=("STRING", "IMAGE", "STRING"),
+    RETURN_NAMES=("video_url", "first_frame", "request_id"),
+    FUNCTION="run",
+    CATEGORY="🎬 HappyWan/HappyWan",
+)
+
+
 class HappyWanTextToVideo(_HappyWanGenerationNode):
     @classmethod
     def INPUT_TYPES(cls):
         required = {
             "prompt": ("STRING", {"multiline": True, "default": "A paper boat drifts down a rain-soaked city street at dusk, neon reflections on the water, slow tracking shot"}),
-            **_hw_inputs(),
+            **_hw_inputs("16:9"),
         }
         return {"required": required, "optional": {"api_key": ("STRING", {"default": ""})}}
 
-    RETURN_TYPES = ("STRING", "IMAGE", "STRING")
-    RETURN_NAMES = ("video_url", "first_frame", "request_id")
-    FUNCTION = "run"
-    CATEGORY = "🎬 HappyWan/HappyWan"
+    locals().update(_HW_RETURNS)
 
-    def run(self, prompt, resolution, aspect_ratio, duration, enable_audio, seed, api_key=""):
+    def run(self, prompt, resolution, aspect_ratio, duration, audio, tier, api_key=""):
         prompt = (prompt or "").strip()
         if not prompt:
             raise ValueError("prompt cannot be empty.")
-        payload = {"prompt": prompt, **_hw_payload(resolution, aspect_ratio, duration, enable_audio, seed)}
-        return self._complete(_load_api_key(api_key), _endpoint("HW_T2V", "happywan-text-to-video"), payload, "HappyWan T2V")
+        payload = {"prompt": prompt, **_hw_payload(resolution, audio, aspect_ratio, duration)}
+        return self._complete(_load_api_key(api_key), _hw_endpoint("T2V", "text-to-video", tier), payload, "HappyWan T2V")
 
 
 class HappyWanImageToVideo(_HappyWanGenerationNode):
     @classmethod
     def INPUT_TYPES(cls):
         required = {
-            "prompt": ("STRING", {"multiline": True, "default": "Animate the image with gentle movement and a slow camera push-in"}),
-            **_hw_inputs(),
+            "prompt": ("STRING", {"multiline": True, "default": "", "tooltip": "Optional motion/scene prompt."}),
+            **_hw_inputs("adaptive"),
         }
         return {
             "required": required,
             "optional": {
                 "api_key": ("STRING", {"default": ""}),
-                "image": ("IMAGE",),
-                "image_url": ("STRING", {"default": "", "tooltip": "Optional public image URL or local path; used when no IMAGE is connected."}),
+                "image": ("IMAGE", {"tooltip": "First frame."}),
+                "image_url": ("STRING", {"default": "", "tooltip": "First-frame public URL or local path; used when no IMAGE is connected."}),
+                "last_image": ("IMAGE", {"tooltip": "Optional last frame."}),
+                "last_image_url": ("STRING", {"default": "", "tooltip": "Optional last-frame URL or local path."}),
             },
         }
 
-    RETURN_TYPES = ("STRING", "IMAGE", "STRING")
-    RETURN_NAMES = ("video_url", "first_frame", "request_id")
-    FUNCTION = "run"
-    CATEGORY = "🎬 HappyWan/HappyWan"
+    locals().update(_HW_RETURNS)
 
-    def run(self, prompt, resolution, aspect_ratio, duration, enable_audio, seed, api_key="", image=None, image_url=""):
+    def run(self, prompt, resolution, aspect_ratio, duration, audio, tier, api_key="", image=None, image_url="", last_image=None, last_image_url=""):
         key = _load_api_key(api_key)
         source_url = _upload_image(key, image) if image is not None else _resolve_media_ref(key, image_url, "image")
         if not source_url:
             raise ValueError("Connect an IMAGE or provide image_url to HappyWan Image-to-Video.")
-        payload = {"prompt": (prompt or "").strip(), "images_list": [source_url], **_hw_payload(resolution, aspect_ratio, duration, enable_audio, seed)}
-        return self._complete(key, _endpoint("HW_I2V", "happywan-image-to-video"), payload, "HappyWan I2V")
+        payload = {"image_url": source_url, **_hw_payload(resolution, audio, aspect_ratio, duration)}
+        final_url = _upload_image(key, last_image) if last_image is not None else _resolve_media_ref(key, last_image_url, "image")
+        if final_url:
+            payload["last_image"] = final_url
+        if (prompt or "").strip():
+            payload["prompt"] = prompt.strip()
+        return self._complete(key, _hw_endpoint("I2V", "image-to-video", tier), payload, "HappyWan I2V")
 
 
 class HappyWanReferenceToVideo(_HappyWanGenerationNode):
     @classmethod
     def INPUT_TYPES(cls):
         required = {
-            "prompt": ("STRING", {"multiline": True, "default": "Keep every character from the reference images consistent in a new cinematic scene"}),
-            **_hw_inputs(),
+            "prompt": ("STRING", {"multiline": True, "default": "Image1 walks into the room shown in Video1, with the voice from Audio1", "tooltip": "Cite references as Image1, Video1, Audio1 (in order)."}),
+            **_hw_inputs("adaptive"),
         }
         optional = {
             "api_key": ("STRING", {"default": ""}),
-            **_image_reference_inputs(10, "HappyWan supports up to 50 references; use the URL list for more than 10."),
+            **_image_reference_inputs(HAPPYWAN_MAX_IMAGES, f"Up to {HAPPYWAN_MAX_IMAGES} images in total."),
+            "reference_videos": ("STRING", {"multiline": True, "default": "", "tooltip": f"Up to {HAPPYWAN_MAX_VIDEOS} public video URLs or local paths, one per line. Input-video seconds are billed."}),
+            "reference_audios": ("STRING", {"multiline": True, "default": "", "tooltip": f"Up to {HAPPYWAN_MAX_AUDIOS} public audio URLs or local paths, one per line."}),
         }
         return {"required": required, "optional": optional}
 
-    RETURN_TYPES = ("STRING", "IMAGE", "STRING")
-    RETURN_NAMES = ("video_url", "first_frame", "request_id")
-    FUNCTION = "run"
-    CATEGORY = "🎬 HappyWan/HappyWan"
+    locals().update(_HW_RETURNS)
 
-    def run(self, prompt, resolution, aspect_ratio, duration, enable_audio, seed, api_key="", **kwargs):
+    def run(self, prompt, resolution, aspect_ratio, duration, audio, tier, api_key="", **kwargs):
         prompt = (prompt or "").strip()
         if not prompt:
             raise ValueError("prompt cannot be empty.")
         key = _load_api_key(api_key)
-        images = _collect_images(key, kwargs, HAPPYWAN_MAX_REFERENCES)
-        if not images:
-            raise ValueError("Add at least one reference image to HappyWan Reference-to-Video.")
-        payload = {"prompt": prompt, "images_list": images, **_hw_payload(resolution, aspect_ratio, duration, enable_audio, seed)}
-        return self._complete(key, _endpoint("HW_R2V", "happywan-reference-to-video"), payload, "HappyWan R2V")
+        images = _collect_images(key, kwargs, HAPPYWAN_MAX_IMAGES)
+        videos = _hw_media_list(key, kwargs.get("reference_videos", ""), "video", HAPPYWAN_MAX_VIDEOS)
+        audios = _hw_media_list(key, kwargs.get("reference_audios", ""), "audio", HAPPYWAN_MAX_AUDIOS)
+        if not (images or videos or audios):
+            raise ValueError("Add at least one image, video, or audio reference to HappyWan Reference-to-Video.")
+        payload = {"prompt": prompt, **_hw_payload(resolution, audio, aspect_ratio, duration)}
+        if images:
+            payload["images_list"] = images
+        if videos:
+            payload["videos_list"] = videos
+        if audios:
+            payload["audios_list"] = audios
+        return self._complete(key, _hw_endpoint("R2V", "reference-to-video", tier), payload, "HappyWan R2V")
+
+
+class HappyWanVideoEdit(_HappyWanGenerationNode):
+    @classmethod
+    def INPUT_TYPES(cls):
+        required = {
+            "prompt": ("STRING", {"multiline": True, "default": "Change the background to a snowy mountain scene while keeping the original camera movement"}),
+            "video_url": ("STRING", {"default": "", "tooltip": "Public source video URL or a local path; input-video seconds are billed."}),
+            **_hw_inputs(with_duration=False, with_ratio=False),
+        }
+        optional = {
+            "api_key": ("STRING", {"default": ""}),
+            "video_file": (_list_input_files(VIDEO_EXTS), {"default": _NONE_CHOICE}),
+        }
+        return {"required": required, "optional": optional}
+
+    locals().update(_HW_RETURNS)
+
+    def run(self, prompt, video_url, resolution, audio, tier, api_key="", video_file=_NONE_CHOICE):
+        prompt = (prompt or "").strip()
+        if not prompt:
+            raise ValueError("prompt cannot be empty.")
+        key = _load_api_key(api_key)
+        source = video_file if video_file and video_file != _NONE_CHOICE else video_url
+        source_url = _resolve_media_ref(key, source, "video")
+        if not source_url:
+            raise ValueError("Provide a source video URL or select a file in ComfyUI/input.")
+        payload = {"prompt": prompt, "video_url": source_url, **_hw_payload(resolution, audio)}
+        return self._complete(key, _hw_endpoint("EDIT", "video-edit", tier), payload, "HappyWan Edit")
+
+
+class HappyWanExtend(_HappyWanGenerationNode):
+    @classmethod
+    def INPUT_TYPES(cls):
+        required = {
+            "prompt": ("STRING", {"multiline": True, "default": "", "tooltip": "Optional description of how the video continues."}),
+            "video_url": ("STRING", {"default": "", "tooltip": "Public source video URL or a local path; input-video seconds are billed."}),
+            **_hw_inputs(with_ratio=False),
+        }
+        optional = {
+            "api_key": ("STRING", {"default": ""}),
+            "video_file": (_list_input_files(VIDEO_EXTS), {"default": _NONE_CHOICE}),
+        }
+        return {"required": required, "optional": optional}
+
+    locals().update(_HW_RETURNS)
+
+    def run(self, prompt, video_url, resolution, duration, audio, tier, api_key="", video_file=_NONE_CHOICE):
+        key = _load_api_key(api_key)
+        source = video_file if video_file and video_file != _NONE_CHOICE else video_url
+        source_url = _resolve_media_ref(key, source, "video")
+        if not source_url:
+            raise ValueError("Provide a source video URL or select a file in ComfyUI/input.")
+        payload = {"video_url": source_url, **_hw_payload(resolution, audio, duration=duration)}
+        if (prompt or "").strip():
+            payload["prompt"] = prompt.strip()
+        return self._complete(key, _hw_endpoint("EXTEND", "extend", tier), payload, "HappyWan Extend")
 
 
 class Wan3TextToVideo(_HappyWanGenerationNode):
@@ -770,6 +878,8 @@ NODE_CLASS_MAPPINGS = {
     "HappyWanTextToVideo": HappyWanTextToVideo,
     "HappyWanImageToVideo": HappyWanImageToVideo,
     "HappyWanReferenceToVideo": HappyWanReferenceToVideo,
+    "HappyWanVideoEdit": HappyWanVideoEdit,
+    "HappyWanExtend": HappyWanExtend,
     "Wan3TextToVideo": Wan3TextToVideo,
     "Wan3ImageToVideo": Wan3ImageToVideo,
     "Wan3ReferenceToVideo": Wan3ReferenceToVideo,
@@ -783,7 +893,9 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "HappyWanApiKey": "🔑 HappyWan API Key",
     "HappyWanTextToVideo": "🎬 HappyWan Text-to-Video",
     "HappyWanImageToVideo": "🎬 HappyWan Image-to-Video",
-    "HappyWanReferenceToVideo": "🎬 HappyWan Reference-to-Video (up to 50)",
+    "HappyWanReferenceToVideo": "🎬 HappyWan Reference-to-Video",
+    "HappyWanVideoEdit": "🎬 HappyWan Video Edit",
+    "HappyWanExtend": "🎬 HappyWan Extend",
     "Wan3TextToVideo": "🎬 Wan 3.0 Text-to-Video",
     "Wan3ImageToVideo": "🎬 Wan 3.0 Image-to-Video",
     "Wan3ReferenceToVideo": "🎬 Wan 3.0 Reference-to-Video",
