@@ -79,6 +79,8 @@ class HappyWanNodeContractTests(unittest.TestCase):
         self.assertEqual(endpoint, "happywan-prime-text-to-video")
         self.assertEqual(payload["duration"], -1)
         self.assertFalse(payload["audio"])
+        endpoint, _ = self._run_patched(lambda: HappyWanTextToVideo().run("a fox", "720p", "16:9", 5, True, "spicy", api_key="key"))
+        self.assertEqual(endpoint, "happywan-spicy-text-to-video")
         with self.assertRaises(ValueError):
             HappyWanTextToVideo().run("a fox", "720p", "16:9", 1, True, "standard", api_key="key")
         req = HappyWanTextToVideo.INPUT_TYPES()["required"]
