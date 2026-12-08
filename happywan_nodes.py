@@ -31,7 +31,7 @@ _HH_RATIOS = ["16:9", "9:16", "1:1", "4:3", "3:4"]
 _AUDIO_SETTINGS = ["auto", "origin"]
 _HW_RESOLUTIONS = ["480p", "720p", "1080p"]
 _HW_RATIOS = ["adaptive", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"]
-_HW_TIERS = ["standard", "prime", "spicy"]
+_HW_TIERS = ["standard", "prime", "spicy", "prime_spicy"]
 HAPPYWAN_MAX_IMAGES = 10
 HAPPYWAN_MAX_VIDEOS = 5
 HAPPYWAN_MAX_AUDIOS = 5
@@ -405,7 +405,8 @@ _HW_DURATION_TIP = "Seconds, 2-45. Use -1 to let the model choose the length."
 _HW_TIER_TIP = (
     "standard = happywan-* endpoints ($0.05/$0.10/$0.20 per second at 480p/720p/1080p). "
     "prime = happywan-prime-* endpoints ($0.075/$0.15/$0.30 per second). "
-    "spicy = happywan-spicy-* endpoints ($0.0575/$0.115/$0.23 per second, 15% above standard). Audio is free."
+    "spicy = happywan-spicy-* endpoints ($0.0575/$0.115/$0.23 per second, 15% above standard). "
+    "prime_spicy = happywan-prime-spicy-* endpoints ($0.08625/$0.1725/$0.345 per second, 15% above Prime). Audio is free."
 )
 
 
@@ -442,11 +443,11 @@ def _hw_payload(resolution, audio, aspect_ratio=None, duration=None):
 
 
 def _hw_endpoint(env_name, mode, tier):
-    """Endpoint for a HappyWan mode (text-to-video, ...) on the standard, prime or spicy tier."""
+    """Endpoint for a HappyWan mode (text-to-video, ...) on the standard, prime, spicy or prime_spicy tier."""
     if tier not in _HW_TIERS:
         raise ValueError(f"tier must be one of {_HW_TIERS}.")
-    prefix = {"standard": "", "prime": "prime-", "spicy": "spicy-"}[tier]
-    env_prefix = {"standard": "HW", "prime": "HW_PRIME", "spicy": "HW_SPICY"}[tier]
+    prefix = {"standard": "", "prime": "prime-", "spicy": "spicy-", "prime_spicy": "prime-spicy-"}[tier]
+    env_prefix = {"standard": "HW", "prime": "HW_PRIME", "spicy": "HW_SPICY", "prime_spicy": "HW_PRIME_SPICY"}[tier]
     return _endpoint(f"{env_prefix}_{env_name}", f"happywan-{prefix}{mode}")
 
 
